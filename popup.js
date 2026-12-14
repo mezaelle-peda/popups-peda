@@ -26,12 +26,26 @@
   function log() { if (DEBUG && window.console) console.log.apply(console, ["[popup-peda]"].concat([].slice.call(arguments))); }
 
   /* ---------- contexte de la page ---------- */
+  /* L'espace se lit dans l'adresse (?idformation=, /formation/formation/{id}/), sinon dans les liens de la page
+     (l'accueil /formation/home/ s'ouvre souvent sans paramètre), sinon dans la mémoire de l'onglet. */
+  function idDansLaPage() {
+    var liens = document.querySelectorAll("a[href*='/formation/formation/']"), compte = {}, mieux = "";
+    for (var i = 0; i < liens.length; i++) {
+      var m = (liens[i].getAttribute("href") || "").match(/\/formation\/formation\/(\d{4,})\//);
+      if (!m) continue;
+      compte[m[1]] = (compte[m[1]] || 0) + 1;
+      if (!mieux || compte[m[1]] > compte[mieux]) mieux = m[1];
+    }
+    return mieux;
+  }
   function idFormation() {
-    var m = location.search.match(/[?&]idformation=(\d+)/) || location.href.match(/idformation=(\d+)/);
+    var m = location.search.match(/[?&]idformation=(\d+)/) || location.href.match(/idformation=(\d+)/) ||
+            location.pathname.match(/\/formation\/formation\/(\d{4,})\//);
+    var id = m ? m[1] : idDansLaPage();
     try {
-      if (m) { sessionStorage.setItem("popup_peda_idF", m[1]); return m[1]; }
+      if (id) { sessionStorage.setItem("popup_peda_idF", id); return id; }
       return sessionStorage.getItem("popup_peda_idF") || "";
-    } catch (e) { return m ? m[1] : ""; }
+    } catch (e) { return id; }
   }
   function nettoyerPrenom(n) {
     var o = "";
@@ -231,8 +245,8 @@
   }
 
   /* ---------- démarrage : les données partent tout de suite, l'affichage dès que la page est prête ---------- */
-  var idF = idFormation();
-  if (!idF || !DONNEES) { log("espace ou adresse des données absents", idF, DONNEES); return; }
+  var idF = "";
+  if (!DONNEES) { log("adresse des données absente"); return; }
   function charger(url, vide) {
     return fetch(url, { cache: "no-cache", credentials: "omit" }).then(function (r) { return r.ok ? r.json() : vide; }).catch(function () { return vide; });
   }
@@ -241,6 +255,8 @@
   function lancer() {
     lecture.then(function (r) {
       try {
+        idF = idFormation();
+        if (!idF) { log("espace introuvable dans l'adresse et dans la page"); return; }
         var d = r[0], reg = r[1] || {}, maintenant = Date.now(), entrees = candidats(d, reg, idF);
         var e = choisir(entrees, maintenant), visible = document.getElementById(ID_BOITE);
         if (visible && (!e || visible.getAttribute("data-id") !== e.id)) retirer();
